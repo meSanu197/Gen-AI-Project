@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI CODE DOCUMENTATION</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;500;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AI CODE DOCUMENTATION</h1>
+            <p class="subtitle">AI-POWERED TECHNICAL DOCUMENTATION SKELETON</p>
+        </header>
+
+        <div class="main-layout">
+            <div class="panel" id="inputPanel">
+                <div class="panel-header">
+                    <span>SOURCE_STREAM</span>
+                    <span id="inputStatus">READY</span>
+                </div>
+                <div class="panel-body">
+                    <div id="inputScanner" class="scanner-line" style="display:none;"></div>
+                    <textarea id="codeInput" placeholder="> Input logic for deep scan..."></textarea>
+                </div>
+                <button onclick="generateDocs()" id="genBtn">INITIATE SCAN</button>
+            </div>
+
+            <div class="panel" id="outputPanel">
+                <div class="panel-header">
+                    <span>ANALYSIS_REPORT</span>
+                    <span id="outputStatus">IDLE</span>
+                </div>
+                <div class="panel-body">
+                    <div id="outputScanner" class="scanner-line" style="display:none;"></div>
+                    <div id="outputArea">
+                        <span class="placeholder-text">> Awaiting signal from uplink...</span>
+                    </div>
+                </div>
+                <button onclick="downloadPDF()" id="downBtn" style="display:none;">EXPORT DATA IN PDF</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    let currentMarkdown = "";
+
+    async function generateDocs() {
+        const code = document.getElementById('codeInput').value;
+        const outputArea = document.getElementById('outputArea');
+        const genBtn = document.getElementById('genBtn');
+        const downBtn = document.getElementById('downBtn');
+        const inScanner = document.getElementById('inputScanner');
+        const outScanner = document.getElementById('outputScanner');
+        const outStatus = document.getElementById('outputStatus');
+
+        if (!code) {
+            alert("SYSTEM ERROR: Source Null. Please provide code.");
+            return;
+        }
+
+        // UI State: Active Scanning
+        genBtn.innerText = "SCANNING...";
+        genBtn.disabled = true;
+        inScanner.style.display = "block";
+        outScanner.style.display = "block";
+        outStatus.innerText = "ANALYZING...";
+        outputArea.innerHTML = "<span class='flicker'>CREATING DOCUMENTATION...</span>";
+        downBtn.style.display = "none";
+
+        try {
+            // Increased timeout to 60s for larger code blocks
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+            const response = await fetch('/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: code }),
+                signal: controller.signal
+            });
+
+            clearTimeout(timeoutId);
+            const data = await response.json();
+
+            if (data.error) {
+                throw new Error(data.error);
+            }
+
+            currentMarkdown = data.documentation;
+            outStatus.innerText = "STREAMING DATA";
+            typeWriterEffect(outputArea, currentMarkdown);
+
+        } catch (err) {
+            inScanner.style.display = "none";
+            outScanner.style.display = "none";
+            outStatus.innerText = "ERROR";
+            outputArea.innerHTML = `
+                <span style="color:#ff003c;">
+                    SCAN FAILED: ${err.name === 'AbortError' ? 'Timeout (Code too large)' : err.message}<br>
+                    > Suggestion: Reduce module size or check API status.
+                </span>`;
+        } finally {
+            genBtn.innerText = "INITIATE SCAN";
+            genBtn.disabled = false;
+        }
+    }
+
+    function typeWriterEffect(element, text) {
+        element.innerHTML = "";
+        let i = 0;
+        const speed = 15; // characters per tick
+        
+        function type() {
+            if (i < text.length) {
+                // Parse markdown in chunks for performance
+                element.innerHTML = marked.parse(text.substring(0, i + speed));
+                i += speed;
+                setTimeout(type, 5);
+                
+                // Auto-scroll logic
+                const container = element.parentElement;
+                container.scrollTop = container.scrollHeight;
+                
+                // Apply syntax highlighting to code blocks inside the generated doc
+                Prism.highlightAllUnder(element);
+            } else {
+                document.getElementById('outputScanner').style.display = "none";
+                document.getElementById('inputScanner').style.display = "none";
+                document.getElementById('outputStatus').innerText = "COMPLETE";
+                document.getElementById('downBtn').style.display = "block";
+            }
+        }
+        type();
+    }
+
+    async function downloadPDF() {
+        const downBtn = document.getElementById('downBtn');
+        downBtn.innerText = "COMPILING PDF...";
+        
+        try {
+            const response = await fetch('/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ documentation: currentMarkdown })
+            });
+
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "technical_specification.pdf";
+            a.click();
+        } catch (err) {
+            alert("PDF Generation Failed.");
+        } finally {
+            downBtn.innerText = "EXPORT DATA (.PDF)";
+        }
+    }
+    </script>
+</body>
+</html>
